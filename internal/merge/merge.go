@@ -61,7 +61,7 @@ func Merge3(base, left, right string) (string, []ConflictInfo, error) {
 		if h.len == 0 {
 			add(h.start, h.newLines)
 		} else if len(h.newLines) > h.len {
-			add(h.start+h.len, h.newLines[h.len:]...)
+			add(h.start+h.len, h.newLines[h.len:])
 		}
 	}
 

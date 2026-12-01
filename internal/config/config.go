@@ -17,14 +17,14 @@ type FIPSMode bool
 
 // Config is the top-level daemon configuration.
 type Config struct {
-	DataDir string `yaml:"data_dir"`
+	DataDir string   `yaml:"data_dir"`
 	FIPS    FIPSMode `yaml:"fips"`
 
-	Sync SyncConfig `yaml:"sync"`
-	Mesh MeshConfig `yaml:"mesh"`
-	Groups GroupsConfig `yaml:"groups"`
-	Scheduler SchedulerConfig `yaml:"scheduler"`
-	PluginDirs []string `yaml:"plugin_dirs"`
+	Sync       SyncConfig      `yaml:"sync"`
+	Mesh       MeshConfig      `yaml:"mesh"`
+	Groups     GroupsConfig    `yaml:"groups"`
+	Scheduler  SchedulerConfig `yaml:"scheduler"`
+	PluginDirs []string        `yaml:"plugin_dirs"`
 }
 
 // SyncConfig controls background synchronization behaviour.
@@ -59,18 +59,18 @@ type SchedulerConfig struct {
 func DefaultConfig() *Config {
 	return &Config{
 		DataDir: "/var/lib/dragoncloudsync",
-		FIPS: false,
+		FIPS:    false,
 		Sync: SyncConfig{
-			Enabled: true,
+			Enabled:         true,
 			IntervalSeconds: 30,
-			RemoteURL: "",
+			RemoteURL:       "",
 		},
 		Mesh: MeshConfig{
 			DiscoveryIntervalSeconds: 10,
-			Port: 5353,
+			Port:                     5353,
 		},
-		Groups: GroupsConfig{MaxGroupSize: 16},
-		Scheduler: SchedulerConfig{Enabled: true},
+		Groups:     GroupsConfig{MaxGroupSize: 16},
+		Scheduler:  SchedulerConfig{Enabled: true},
 		PluginDirs: []string{"/var/lib/dragoncloudsync/plugins"},
 	}
 }
