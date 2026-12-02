@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"net"
-	"reflect"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -34,7 +33,7 @@ type DragonSyncResponse struct {
 // dragonCloudServiceDesc describes the DragonCloud gRPC service.
 var dragonCloudServiceDesc = &grpc.ServiceDesc{
 	ServiceName: "dragoncloudsync.DragonCloud",
-	HandlerType: reflect.TypeOf((*DragonCloudServer)(nil)).Elem(),
+	HandlerType: (*DragonCloudServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Sync",
@@ -64,15 +63,32 @@ func NewGRPCServer() (*Server, error) {
 	return &Server{srv: srv}, nil
 }
 
-// Start registers the daemon's gRPC service and starts serving on lis.
+// Start registers the daemon's gRPC service on lis.
 func (s *Server) Start(lis net.Listener) error {
 	s.srv.RegisterService(dragonCloudServiceDesc, s)
 	return nil
 }
 
+// Serve registers the daemon's gRPC service and serves on lis until the ctx
+// is cancelled, at which point the server is shut down.
+func (s *Server) Serve(ctx context.Context, lis net.Listener) error {
+	if err := s.Start(lis); err != nil {
+		return err
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- s.srv.Serve(lis) }()
+	select {
+	case <-ctx.Done():
+		return s.Stop()
+	case err := <-serveErr:
+		return err
+	}
+}
+
 // Stop gracefully shuts the gRPC server down.
-func (s *Server) Stop() {
+func (s *Server) Stop() error {
 	s.srv.Stop()
+	return nil
 }
 
 // Sync implements the DragonCloud gRPC service.

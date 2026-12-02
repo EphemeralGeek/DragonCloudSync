@@ -67,8 +67,8 @@ Constants: `AESKeySize = 32`, `AESGCMNonceSize = 12`, Argon2id params
 - `MeshConfig{DiscoveryIntervalSeconds, Port}`.
 - `GroupsConfig{MaxGroupSize}`.
 - `SchedulerConfig{Enabled}`.
-- `DefaultConfig()`, `Load()`, `LoadFrom(path)`, `DataDirOrDefault()`,
-  `SyncInterval()`.
+- `DefaultConfig()`, `Load()`, `LoadFrom(path)`, `ConfigFilePath()`,
+  `DataDirOrDefault()`, `SyncInterval()`.
 
 ### 2.3 `internal/daemon` — long-running process + gRPC surface
 
@@ -217,7 +217,7 @@ The authoritative list of external dependencies is generated with
 [Syft](https://github.com/anchore/syft) into `docs/sbom.json` (CycloneDX).
 
 ```bash
-syft . -o cyclonedx > docs/sbom.json
+syft . -o cyclonedx-json > docs/sbom.json
 ```
 
 ---

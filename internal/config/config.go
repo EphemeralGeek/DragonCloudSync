@@ -55,10 +55,15 @@ type SchedulerConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+// DefaultConfigFileName is the file name of the daemon configuration file
+// placed inside the data directory.
+const DefaultConfigFileName = "config.yaml"
+
 // DefaultConfig returns the default configuration.
 func DefaultConfig() *Config {
+	dataDir := "/var/lib/dragoncloudsync"
 	return &Config{
-		DataDir: "/var/lib/dragoncloudsync",
+		DataDir: dataDir,
 		FIPS:    false,
 		Sync: SyncConfig{
 			Enabled:         true,
@@ -71,13 +76,21 @@ func DefaultConfig() *Config {
 		},
 		Groups:     GroupsConfig{MaxGroupSize: 16},
 		Scheduler:  SchedulerConfig{Enabled: true},
-		PluginDirs: []string{"/var/lib/dragoncloudsync/plugins"},
+		PluginDirs: []string{filepath.Join(dataDir, "plugins")},
 	}
 }
 
-// Load reads the configuration from the default data directory.
+// ConfigFilePath returns the default location of the daemon configuration
+// file: <data_dir>/config.yaml.
+func ConfigFilePath() string {
+	return filepath.Join(DefaultConfig().DataDir, DefaultConfigFileName)
+}
+
+// Load reads the daemon configuration from the default config file location
+// (see ConfigFilePath) and falls back to the built-in defaults when the file is
+// absent.
 func Load() (*Config, error) {
-	return LoadFrom(DefaultConfig().DataDir)
+	return LoadFrom(ConfigFilePath())
 }
 
 // LoadFrom reads the configuration from the given file path.

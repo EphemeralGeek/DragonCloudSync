@@ -21,6 +21,28 @@ func TestDefaultConfig(t *testing.T) {
 	require.Equal(t, 16, cfg.Groups.MaxGroupSize)
 }
 
+// TestConfigFilePath verifies the default configuration file location.
+func TestConfigFilePath(t *testing.T) {
+	require.Equal(t, filepath.Join("/var/lib/dragoncloudsync", "config.yaml"), ConfigFilePath())
+}
+
+// TestDefaultConfigPluginDirDerivesFromDataDir verifies the default plugin
+// directory is derived from the default data directory.
+func TestDefaultConfigPluginDirDerivesFromDataDir(t *testing.T) {
+	cfg := DefaultConfig()
+	require.Equal(t, filepath.Join(cfg.DataDir, "plugins"), cfg.PluginDirs[0])
+}
+
+// TestLoadFallsBackToDefaults verifies Load falls back to built-in defaults
+// when the default config file is absent.
+func TestLoadFallsBackToDefaults(t *testing.T) {
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	require.Equal(t, "/var/lib/dragoncloudsync", cfg.DataDir)
+	require.Equal(t, 30*time.Second, cfg.SyncInterval())
+}
+
 // TestLoadFromMissingFile verifies defaults are used when file is absent.
 func TestLoadFromMissingFile(t *testing.T) {
 	cfg, err := LoadFrom(filepath.Join(t.TempDir(), "nope.yaml"))
