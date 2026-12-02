@@ -226,6 +226,7 @@ syft . -o cyclonedx > docs/sbom.json
 
 - [x] Architecture document scaffold
 - [x] SBOM generation (`docs/sbom.json`)
+- [x] Unit test scaffold for implemented packages (see `scripts/ci.sh`)
 - [ ] Daemon gRPC serving loop (`internal/daemon.SyncEngine`)
 - [ ] Full mesh sync exchange
 - [ ] Fyne tray binary packaging (macOS / Windows / Linux)

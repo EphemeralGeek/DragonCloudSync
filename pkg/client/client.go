@@ -47,10 +47,26 @@ type RPCRequest struct {
 	Params json.RawMessage `json:"params,omitempty"`
 }
 
+// RPCError is the JSON-RPC error object carried in a response envelope.
+type RPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// Error implements the error interface so errors can be matched with errors.As.
+func (e *RPCError) Error() string {
+	if e == nil {
+		return "rpc: unknown error"
+	}
+	return fmt.Sprintf("rpc: error %d: %s", e.Code, e.Message)
+}
+
 // RPCResponse is a JSON-RPC reply.
 type RPCResponse struct {
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  string          `json:"error,omitempty"`
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
 }
 
 // Call sends an RPC request and unmarshals the result into v.
@@ -85,8 +101,8 @@ func (c *Client) Call(method string, params interface{}, v interface{}) error {
 	if err := json.NewDecoder(resp.Body).Decode(&rpcResp); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
-	if rpcResp.Error != "" {
-		return fmt.Errorf("daemon error: %s", rpcResp.Error)
+	if rpcResp.Error != nil {
+		return rpcResp.Error
 	}
 
 	if v != nil && rpcResp.Result != nil {

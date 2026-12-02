@@ -83,13 +83,13 @@ func (d *Discoverer) Start(ctx context.Context) error {
 	ticker := time.NewTicker(d.interval)
 	defer ticker.Stop()
 	for {
-		if err := d.runOnce(ctx); err != nil {
-			return err
-		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			if err := d.runOnce(ctx); err != nil {
+				return err
+			}
 		}
 	}
 }
