@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.binary }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64, binary: dragoncloudsync-linux-amd64 }
+          - { goos: linux, goarch: arm64, binary: dragoncloudsync-linux-arm64 }
+          - { goos: darwin, goarch: amd64, binary: dragoncloudsync-darwin-amd64 }
+          - { goos: darwin, goarch: arm64, binary: dragoncloudsync-darwin-arm64 }
+          - { goos: windows, goarch: amd64, binary: dragoncloudsync-windows-amd64.exe }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build binary
+        run: |
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
+            go build -trimpath \
+            -ldflags="-s -w -X github.com/dragon-enterprises/dragoncloudsync/internal/daemon.Version=${{ github.ref_name }}" \
+            -o dist/${{ matrix.binary }} ./cmd/dragoncloudsync
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
+            go build -trimpath \
+            -ldflags="-s -w -X github.com/dragon-enterprises/dragoncloudsync/internal/daemon.Version=${{ github.ref_name }}" \
+            -o dist/${{ matrix.binary }}-cli ./cmd/drcl
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.binary }}
+          path: dist/${{ matrix.binary }}*
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+  sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install syft
+        run: |
+          curl -sSL "https://github.com/anchore/syft/releases/latest/download/syft_linux_amd64" -o /usr/local/bin/syft
+          chmod +x /usr/local/bin/syft
+
+      - name: Generate CycloneDX SBOM
+        run: syft . -o cyclonedx > docs/sbom.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: docs/sbom.json
+          if-no-files-found: error
