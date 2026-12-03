@@ -5,6 +5,8 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 
 	"google.golang.org/grpc"
@@ -51,16 +53,23 @@ var dragonCloudServiceDesc = &grpc.ServiceDesc{
 	},
 }
 
-// Server is the gRPC server that fronts the sync daemon.
+// Server is the gRPC server that fronts the sync daemon. It is backed by the
+// daemon's SyncEngine, which owns the in-memory document store that incoming
+// peer content is written to.
 type Server struct {
-	srv *grpc.Server
+	srv    *grpc.Server
+	engine *SyncEngine
 }
 
-// NewGRPCServer creates a new gRPC server with reflection enabled.
-func NewGRPCServer() (*Server, error) {
+// NewGRPCServer creates a new gRPC server backed by the given sync engine and
+// with reflection enabled.
+func NewGRPCServer(engine *SyncEngine) (*Server, error) {
+	if engine == nil {
+		return nil, errors.New("dragoncloudsync: grpc server requires a sync engine")
+	}
 	srv := grpc.NewServer()
 	reflection.Register(srv)
-	return &Server{srv: srv}, nil
+	return &Server{srv: srv, engine: engine}, nil
 }
 
 // Start registers the daemon's gRPC service on lis.
@@ -91,7 +100,18 @@ func (s *Server) Stop() error {
 	return nil
 }
 
-// Sync implements the DragonCloud gRPC service.
+// Sync implements the DragonCloud gRPC service. The incoming document from
+// the peer is stored in the engine's document store and the stored content is
+// returned to the caller. Conflict-aware merging lands with the full mesh sync
+// exchange (see docs/architecture.md).
 func (s *Server) Sync(ctx context.Context, req *DragonSyncRequest) (*DragonSyncResponse, error) {
-	return &DragonSyncResponse{Path: req.Path, Content: req.Content}, nil
+	if req == nil || req.Path == "" {
+		return nil, errors.New("dragoncloudsync: sync request requires a non-empty path")
+	}
+	s.engine.Store(req.Path, req.Content)
+	content, ok := s.engine.Load(req.Path)
+	if !ok {
+		return nil, fmt.Errorf("dragoncloudsync: failed to store sync content for path %q", req.Path)
+	}
+	return &DragonSyncResponse{Path: req.Path, Content: content}, nil
 }

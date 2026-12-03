@@ -126,7 +126,7 @@ func (d *Daemon) startGRPC(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen grpc: %w", err)
 	}
-	g, err := NewGRPCServer()
+	g, err := NewGRPCServer(d.engine)
 	if err != nil {
 		return fmt.Errorf("create grpc server: %w", err)
 	}
