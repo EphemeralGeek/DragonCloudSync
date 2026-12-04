@@ -105,9 +105,24 @@ func (kp *KeyPair) PointHex() string {
 }
 
 func pad32(b []byte) []byte {
-	out := make([]byte, 32-len(b))
-	copy(out, b)
+	out := make([]byte, 32)
+	copy(out[32-len(b):], b)
 	return out
+}
+
+// ParsePublicKey decodes an uncompressed P-256 point (as produced by
+// PointHex) back into an ecdsa.PublicKey. It is the inverse of PointHex and is
+// used to reconstruct a peer's signing key from a mesh handshake.
+func ParsePublicKey(hexStr string) (ecdsa.PublicKey, error) {
+	b, err := hex.DecodeString(hexStr)
+	if err != nil {
+		return ecdsa.PublicKey{}, fmt.Errorf("decode public key hex: %w", err)
+	}
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), b)
+	if err != nil {
+		return ecdsa.PublicKey{}, err
+	}
+	return *pub, nil
 }
 
 // ---------- ECDH P-256 ----------
@@ -137,6 +152,23 @@ func (kp *EcdhKeyPair) DeriveSharedKey(peerPub *ecdh.PublicKey) ([32]byte, error
 	var key [32]byte
 	copy(key[:], secret)
 	return key, nil
+}
+
+// PubHex encodes the ECDH public key as an uncompressed P-256 point, hex-encoded.
+// It is used to advertise the peer ECDH public key in a mesh handshake.
+func (kp *EcdhKeyPair) PubHex() string {
+	return hex.EncodeToString(kp.Pub.Bytes())
+}
+
+// ParseEcdhPublicKey decodes a hex-encoded uncompressed P-256 point (as produced
+// by EcdhKeyPair.PubHex) back into an ecdh.PublicKey. It is the inverse of
+// PubHex and is used to reconstruct a peer's ECDH key from a mesh handshake.
+func ParseEcdhPublicKey(hexStr string) (*ecdh.PublicKey, error) {
+	b, err := hex.DecodeString(hexStr)
+	if err != nil {
+		return nil, fmt.Errorf("decode ecdh public key hex: %w", err)
+	}
+	return ecdh.P256().NewPublicKey(b)
 }
 
 // ---------- Hashing ----------
@@ -243,4 +275,26 @@ func HLCNewer(a, b HybridClock) bool {
 // NowUTC returns current time in UTC (timestamps stored in records).
 func NowUTC() time.Time {
 	return time.Now().UTC()
+}
+
+// ---------- FIPS enforcement ----------
+
+// EnforceFIPS validates the FIPS mode request against the build. FIPS mode is
+// only available in binaries compiled with the "fips" build tag (see
+// FIPSBuild). When FIPS is not requested it is always accepted; when FIPS is
+// requested but the binary was not built with the "fips" tag it returns an
+// error so the daemon refuses to start in a non-FIPS build.
+//
+// All crypto in this package uses FIPS-approved primitives (AES-256-GCM,
+// ECDSA P-256, SHA-256, ECDH P-256, HMAC-SHA-256, Argon2id), so the only
+// additional constraint a FIPS build imposes is that it is explicitly built
+// as one — the runtime check below makes that explicit and testable.
+func EnforceFIPS(enabled bool) error {
+	if !enabled {
+		return nil
+	}
+	if !FIPSBuild {
+		return errors.New("crypto: FIPS mode requires a binary built with the \"fips\" build tag")
+	}
+	return nil
 }

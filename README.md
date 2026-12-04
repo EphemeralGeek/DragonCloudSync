@@ -40,6 +40,7 @@ When the config file is absent, built-in defaults are used.
 | Sync remote URL | `sync.remote_url` | `""` | Legacy / manual sync endpoint. |
 | Mesh discovery interval (seconds) | `mesh.discovery_interval_seconds` | `10` | mDNS discovery cadence. |
 | Mesh port | `mesh.port` | `5353` | UDP port used for mDNS discovery. |
+| Mesh sync port | `mesh.sync_port` | `50051` | TCP port the encrypted/signed mesh sync channel listens on. |
 | Max group size | `groups.max_group_size` | `16` | Maximum members allowed in a group. |
 | Scheduler enabled | `scheduler.enabled` | `true` | Alarm / notification scheduler switch. |
 | Plugin directories | `plugin_dirs` | `<data_dir>/plugins` | Extra plugin directories. |
@@ -56,6 +57,7 @@ sync:
 mesh:
   discovery_interval_seconds: 10
   port: 5353
+  sync_port: 50051
 groups:
   max_group_size: 16
 scheduler:
@@ -83,7 +85,7 @@ Binaries:
 - [x] Architecture document scaffold
 - [x] SBOM generation (`docs/sbom.json`)
 - [x] Unit test scaffold for implemented packages (see `scripts/ci.sh`)
-- [ ] Daemon gRPC serving loop (`internal/daemon.SyncEngine`)
-- [ ] Full mesh sync exchange
+- [x] Daemon gRPC serving loop (`internal/daemon.SyncEngine`)
+- [x] Full mesh sync exchange
 - [ ] Fyne tray binary packaging (macOS / Windows / Linux)
 - [ ] FIPS build flags

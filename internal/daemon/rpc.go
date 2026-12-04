@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/dragon-enterprises/dragoncloudsync/internal/merge"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
@@ -26,10 +27,13 @@ type DragonSyncRequest struct {
 	Content string `json:"content"`
 }
 
-// DragonSyncResponse is a single sync response to a peer.
+// DragonSyncResponse is a single sync response to a peer. Conflicts carries
+// the merge conflicts detected during the sync; it is empty when the merge
+// completed cleanly.
 type DragonSyncResponse struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Path      string               `json:"path"`
+	Content   string               `json:"content"`
+	Conflicts []merge.ConflictInfo `json:"conflicts,omitempty"`
 }
 
 // dragonCloudServiceDesc describes the DragonCloud gRPC service.
@@ -39,14 +43,18 @@ var dragonCloudServiceDesc = &grpc.ServiceDesc{
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Sync",
-			Handler: func(srv any, ctx context.Context, _ func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
+			Handler: func(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 				if interceptor == nil {
 					interceptor = func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 						return handler(ctx, req)
 					}
 				}
-				return interceptor(ctx, nil, &grpc.UnaryServerInfo{Server: srv, FullMethod: "/dragoncloudsync.DragonCloud/Sync"}, func(ctx context.Context, req any) (any, error) {
-					return nil, nil
+				var req DragonSyncRequest
+				if err := dec(&req); err != nil {
+					return nil, fmt.Errorf("dragoncloudsync: decode sync request: %w", err)
+				}
+				return interceptor(ctx, &req, &grpc.UnaryServerInfo{Server: srv, FullMethod: "/dragoncloudsync.Dragoncloud.DragonCloud/Sync"}, func(ctx context.Context, r any) (any, error) {
+					return srv.(DragonCloudServer).Sync(ctx, r.(*DragonSyncRequest))
 				})
 			},
 		},
@@ -100,18 +108,16 @@ func (s *Server) Stop() error {
 	return nil
 }
 
-// Sync implements the DragonCloud gRPC service. The incoming document from
-// the peer is stored in the engine's document store and the stored content is
-// returned to the caller. Conflict-aware merging lands with the full mesh sync
-// exchange (see docs/architecture.md).
+// Sync implements the DragonCloud gRPC service. It reconciles the incoming
+// peer document against the local store via a deterministic three-way merge
+// and returns the resulting content along with any conflicts encountered.
 func (s *Server) Sync(ctx context.Context, req *DragonSyncRequest) (*DragonSyncResponse, error) {
 	if req == nil || req.Path == "" {
 		return nil, errors.New("dragoncloudsync: sync request requires a non-empty path")
 	}
-	s.engine.Store(req.Path, req.Content)
-	content, ok := s.engine.Load(req.Path)
-	if !ok {
-		return nil, fmt.Errorf("dragoncloudsync: failed to store sync content for path %q", req.Path)
+	result, err := s.engine.Reconcile(req.Path, req.Content)
+	if err != nil {
+		return nil, fmt.Errorf("dragoncloudsync: merge failed for %q: %w", req.Path, err)
 	}
-	return &DragonSyncResponse{Path: req.Path, Content: content}, nil
+	return &DragonSyncResponse{Path: result.Path, Content: result.Content, Conflicts: result.Conflicts}, nil
 }

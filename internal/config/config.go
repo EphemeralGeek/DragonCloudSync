@@ -42,6 +42,8 @@ type MeshConfig struct {
 	DiscoveryIntervalSeconds int `yaml:"discovery_interval_seconds"`
 	// Port is the UDP port used for mDNS discovery.
 	Port int `yaml:"port"`
+	// SyncPort is the TCP port the mesh sync channel listens on.
+	SyncPort int `yaml:"sync_port"`
 }
 
 // GroupsConfig controls group key behaviour.
@@ -73,6 +75,7 @@ func DefaultConfig() *Config {
 		Mesh: MeshConfig{
 			DiscoveryIntervalSeconds: 10,
 			Port:                     5353,
+			SyncPort:                 50051,
 		},
 		Groups:     GroupsConfig{MaxGroupSize: 16},
 		Scheduler:  SchedulerConfig{Enabled: true},
@@ -130,4 +133,20 @@ func (c *Config) SyncInterval() time.Duration {
 		return 30 * time.Second
 	}
 	return time.Duration(c.Sync.IntervalSeconds) * time.Second
+}
+
+// DiscoveryInterval returns the configured mesh discovery interval.
+func (c *Config) DiscoveryInterval() time.Duration {
+	if c.Mesh.DiscoveryIntervalSeconds <= 0 {
+		return 10 * time.Second
+	}
+	return time.Duration(c.Mesh.DiscoveryIntervalSeconds) * time.Second
+}
+
+// MeshSyncPort returns the TCP port the mesh sync channel listens on.
+func (c *Config) MeshSyncPort() int {
+	if c.Mesh.SyncPort <= 0 {
+		return 50051
+	}
+	return c.Mesh.SyncPort
 }

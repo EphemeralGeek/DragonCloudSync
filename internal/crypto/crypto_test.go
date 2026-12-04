@@ -114,3 +114,9 @@ func TestHybridClock(t *testing.T) {
 	require.True(t, HLCNewer(b, a))
 	require.False(t, HLCNewer(a, b))
 }
+
+// TestEnforceFIPSDisabled verifies that not requesting FIPS mode is always
+// accepted, regardless of the build tag.
+func TestEnforceFIPSDisabled(t *testing.T) {
+	require.NoError(t, EnforceFIPS(false))
+}

@@ -43,8 +43,11 @@ Single boundary through which every other package performs cryptography.
 | `(*KeyPair).Sign(msg)` | FIPS 186-5 sign over SHA-256 digest; ASN.1 sig |
 | `Verify(pub, msg, sig)` | FIPS 186-5 verify |
 | `(*KeyPair).NodeID()` / `PointHex()` | Stable node identity = SHA-256 of the point encoding |
+| `ParsePublicKey(hex)` | Decode an uncompressed P-256 point back into an `ecdsa.PublicKey` (inverse of `PointHex`) |
 | `EcdhKeyPair` | P-256 ECDH keypair for per-peer session keys |
 | `(*EcdhKeyPair).DeriveSharedKey(peerPub)` | ECDH → 32-byte symmetric key |
+| `(*EcdhKeyPair).PubHex()` | Encode the ECDH public key as an uncompressed P-256 point, hex |
+| `ParseEcdhPublicKey(hex)` | Decode a hex P-256 point back into an `ecdh.PublicKey` (inverse of `PubHex`) |
 | `Hash(msg)` / `Digest(msg)` | SHA-256 (FIPS 180-4) hex / raw |
 | `HMACSHA256(key, msg)` | HMAC-SHA256 (FIPS 198-1) hex |
 | `AEADEncrypt(key, plaintext)` | AES-256-GCM (FIPS 197 + SP 800-38) → nonce + ct+tag |
@@ -72,17 +75,23 @@ Constants: `AESKeySize = 32`, `AESGCMNonceSize = 12`, Argon2id params
 
 ### 2.3 `internal/daemon` — long-running process + gRPC surface
 
-- `daemon.Daemon{cfg, server, syncEngine, running}` — orchestrates start/stop.
-- `daemon.SyncEngine{cfg, interval, running}` — background sync cycles.
+- `daemon.Daemon{cfg, server, syncEngine, meshSyncer, transport, signer, ecdh, running}` — orchestrates start/stop.
+- `daemon.SyncEngine{cfg, interval, running, files, bases, peers, meshSync}` — background sync cycles.
 - `daemon.Version`, `daemon.BuildTime`, `daemon.SetVersion(v, bt)`.
 - `daemon.DragonCloudServer` — gRPC service interface:
   - `Sync(ctx, *DragonSyncRequest) (*DragonSyncResponse, error)`.
 - `daemon.DragonSyncRequest{PeerID, Path, Content}` — JSON field names
   `peer_id`, `path`, `content`.
-- `daemon.DragonSyncResponse{Path, Content}`.
+- `daemon.DragonSyncResponse{Path, Content, Conflicts}`.
 - `daemon.ServiceDesc` — `dragoncloudsync.DragonCloud` with method `Sync`.
 - `daemon.Server{srv}` — wraps `*grpc.Server`; `NewGRPCServer()`,
   `Start(net.Listener)`, `Stop()`, `Sync(...)`.
+- `daemon.MeshSyncer{discoverer, trust, transport, engine, interval}` —
+  orchestrates the full mesh sync exchange (discovery → trust → encrypted/signed
+  channel → `SyncEngine.Reconcile`); `NewMeshSyncer()`, `SetTransport()`,
+  `Start(ctx)`, `SyncMesh(ctx)`, `AddPeer()`, `RemovePeer()`, `TrustedPeers()`.
+- JSON-RPC trust control plane: `mesh.trust.add`, `mesh.trust.remove`,
+  `mesh.trust.list`.
 
 ### 2.4 `internal/mesh` — LAN discovery / trust / sync channel
 
@@ -91,6 +100,21 @@ Constants: `AESKeySize = 32`, `AESGCMNonceSize = 12`, Argon2id params
 - `mesh.Discoverer{service, nodeID, interval, client}` — periodic mDNS-SD
   discovery via `github.com/miekg/dns`.
 - `mesh.NewDiscoverer(service, nodeID, interval)`, `Discover(ctx, timeout) ([]string, error)`, `Start(ctx)`.
+- `mesh.Peer{NodeID, Addr}` — a remote node identity + sync-channel endpoint.
+- `mesh.Trust{peers}` — peer trust registry; `NewTrust()`, `Add()`, `Remove()`,
+  `Contains()`, `Peers()`.
+- `mesh.Channel{signer, peerPub, localEcdh, peerEcdhPub, key}` — encrypted/signed
+  channel; `NewChannel(signer, peerPub, localEcdh, peerEcdhPub)`, `Encrypt(path,
+  content)`, `Decrypt(env)`.
+- `mesh.Envelope{Path, Ciphertext, Nonce, Signature, SignerNodeID}` — a signed +
+  encrypted sync payload.
+- `mesh.Transport{lis, signer, ecdh, handler}` — TCP transport for mesh sync
+  exchanges; `NewTransport(addr, signer, ecdh, handler)`, `Serve(ctx)`,
+  `Fetch(ctx, peerAddr, paths)`, `Addr()`, `NodeID()`, `Close()`.
+- `mesh.Handshake{NodeID, EcdsaPub, EcdhPub}` — public-key handshake exchanged
+  at the start of every mesh connection.
+- `mesh.SyncRequest{Paths}` / `mesh.SyncResponse{Envelopes}` — per-connection
+  request / response.
 
 ### 2.5 `internal/merge` — background conflict resolution
 
@@ -167,25 +191,26 @@ flowchart TB
     Tray --> Apps
 ```
 
-### 3.1 Sync sequence (happy path)
+### 3.1 Mesh sync sequence (happy path)
 
 ```mermaid
 sequenceDiagram
-    participant App as App front-end
-    participant Daemon as Daemon (SyncEngine)
-    participant Mesh as Mesh (Discoverer)
-    participant Crypto as Crypto (AES-256-GCM / ECDSA-P-256)
-    participant Store as DataDir (.md)
+    participant A as Node A (SyncEngine)
+    participant TA as A Transport
+    participant TB as B Transport
+    participant B as Node B (SyncEngine)
 
-    App->>Daemon: Sync(ctx, DragonSyncRequest{PeerID, Path, Content, AppID})
-    Daemon->>Mesh: Discover peers (mDNS _dragoncloud._udp.local)
-    Mesh-->>Daemon: peer node IDs
-    Daemon->>Crypto: DeriveKey / ECDH shared key (SP 800-63 / FIPS 186-5)
-    Daemon->>Crypto: AEAADecrypt at rest / AEADEncrypt new content
-    Daemon->>Crypto: Sign(SHA-256(content)) -> ECDSA-P-256 sig appended
-    Daemon->>Merge: Merge3(base, left, right) if divergent
-    Daemon->>Store: write merged .md + signature
-    Daemon-->>App: SyncResponse{Path, Content, Signature, ConflictInfo}
+    A->>TA: discover peers (mDNS _dragoncloud._udp.local)
+    A->>TA: trust peer B (mesh.trust.add)
+    A->>TB: Fetch (dial B's sync port)
+    A->>TB: Handshake{NodeID, EcdsaPub, EcdhPub}
+    TB->>A: Handshake{NodeID, EcdsaPub, EcdhPub}
+    A->>TB: SyncRequest{Paths}
+    TB->>B: verify trust, encrypt local docs (AES-256-GCM)
+    TB->>A: SyncResponse{Envelopes}
+    A->>A: decrypt + verify ECDSA sig per envelope
+    A->>A: Merge3(base, local, incoming) per path
+    A->>A: MarkSynced (clean) / Store + ConflictInfo (conflict)
 ```
 
 ---
@@ -227,7 +252,7 @@ syft . -o cyclonedx-json > docs/sbom.json
 - [x] Architecture document scaffold
 - [x] SBOM generation (`docs/sbom.json`)
 - [x] Unit test scaffold for implemented packages (see `scripts/ci.sh`)
-- [ ] Daemon gRPC serving loop (`internal/daemon.SyncEngine`)
-- [ ] Full mesh sync exchange
+- [x] Daemon gRPC serving loop (`internal/daemon.SyncEngine`)
+- [x] Full mesh sync exchange
 - [ ] Fyne tray binary packaging (macOS / Windows / Linux)
 - [ ] FIPS build flags
